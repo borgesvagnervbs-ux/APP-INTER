@@ -6,10 +6,10 @@ export const isClubTeam = (name: string) => /^(s\.?c\.? )?internacional( ?-?rs)?
 /** Sites e canais que só falam do Inter: tudo deles vale. */
 export const CLUB_SOURCES = new Set(["oficial", "sctv", "gabardo", "cancha", "torcedor", "barcolorado"]);
 
-const CLUB_TEXT = /\binternacional\b|\binter\b|\bcolorad[oa]s?\b|beira-?rio|\bgre-?nal\b/i;
+const CLUB_TEXT = /\bInter(nacional)?\b|\bINTER(NACIONAL)?\b|\b[Cc]olorad[oa]s?\b|\bCOLORAD[OA]S?\b|[Bb]eira-?[Rr]io|\b[Gg]re-?[Nn]al\b|\bGRE-?NAL\b/; // maiúscula: "internacional" comum não conta
 // outros "Inter" que não são o nosso
-const OTHER_INTER = /inter de mil[aã]o|internazionale|inter miami|inter de lim[ei]ira|inter de santa maria|inter-sm\b|\binter sm\b|inter santa maria/i;
-const SURE = /\binternacional\b|\bcolorad[oa]s?\b|beira-?rio|\bgre-?nal\b/i;
+const OTHER_INTER = /inter de mil[aã]o|internazionale|\bmilan\b|nerazzurri|inter miami|inter de lim[ei]ira|inter de santa maria|inter-sm\b|\binter sm\b|inter santa maria|inter (?:e|x|ou) (?:napoli|juventus|roma|lazio|atalanta)/i;
+const SURE = /\bInternacional\b|\bINTERNACIONAL\b|\b[Cc]olorad[oa]s?\b|[Bb]eira-?[Rr]io|\b[Gg]re-?[Nn]al\b/;
 
 /** O texto fala do Inter? (e não da Inter de Milão, Inter Miami, Inter de Limeira...) */
 export function mentionsClub(text: string): boolean {
