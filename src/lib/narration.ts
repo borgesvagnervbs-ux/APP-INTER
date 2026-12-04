@@ -1,9 +1,9 @@
-// Quais lives estão narrando o jogo do Inter (sem dependências: dá para testar com node).
+// Quais lives estão narrando o jogo do Inter.
+// Canais que só falam do Inter (CLUB_SOURCES): uma "jornada" deles no dia do jogo é a narração do jogo.
+import { CLUB_SOURCES, isClubTeam } from "./club";
 type Live = { source_id: string; title: string; live_status: string | null; live_starts_at: string | null };
 type Game = { home_team: string; away_team: string; kickoff_at: string };
 
-/** Canais que só falam do Inter: uma "jornada" deles no dia do jogo é a narração do jogo. */
-import { CLUB_SOURCES, isClubTeam } from "./club";
 const plain = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /** A live está narrando este jogo? Precisa estar no ar, ter começado no dia do jogo (até 12 h antes) e o título
