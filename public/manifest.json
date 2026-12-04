@@ -1,0 +1,37 @@
+{
+  "name": "Inter 360",
+  "short_name": "Inter 360",
+  "description": "Notícias, vídeos e jogos do Inter num só lugar",
+  "lang": "pt-BR",
+  "start_url": "/APP-INTER/",
+  "scope": "/APP-INTER/",
+  "display": "standalone",
+  "background_color": "#E30613",
+  "theme_color": "#E30613",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
