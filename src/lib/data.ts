@@ -1,4 +1,4 @@
-import { CLUB_SOURCES, isClubTeam, mentionsClub } from "./club";
+import { CLUB_SOURCES, aboutClubText, isClubTeam } from "./club";
 import { supabase } from "./supabase";
 export { CLUB_SOURCES };
 
@@ -67,9 +67,9 @@ export async function getSources(): Promise<Source[]> {
   return check(await supabase.from("inter_sources").select("id,kind,name,rank,yt_subscribers,custom,domain").order("kind").order("rank"));
 }
 
-/** Só o que é sobre o Inter: fontes do Inter valem sempre; nas outras, o título ou o resumo precisa citar o clube. */
+/** Só o que é sobre o Inter: fontes do Inter valem sempre; nas outras, precisa falar do Inter (e não ser sobre o Grêmio). */
 export { narratesMatch } from "./narration";
-export const aboutClub = (i: Item) => CLUB_SOURCES.has(i.source_id) || mentionsClub(i.title) || mentionsClub(i.summary ?? "");
+export const aboutClub = (i: Item) => CLUB_SOURCES.has(i.source_id) || aboutClubText(i.title, i.summary);
 
 /** Notícias do Inter vindas só dos sites escolhidos (as mais recentes primeiro, mesmo que antigas). */
 export async function getNews(sites: string[], limit = 60): Promise<Item[]> {

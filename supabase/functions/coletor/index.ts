@@ -60,6 +60,33 @@ export function mentionsClub(text: string): boolean {
   if (OTHER_INTER.test(text) && !SURE.test(text.replace(OTHER_INTER, ""))) return false;
   return true;
 }
+// ----- o rival: notícias e vídeos que são sobre o Grêmio não entram, mesmo citando o Inter -----
+const RIVAL = /gr[eê]mio|\bimortal\b|tricolor ga[uú]cho/i;
+// o Inter pelo nome (sem contar "Gre-Nal", que aparece em "dupla Gre-Nal" de programas que só falam do Grêmio)
+const CLUB_NAME = /\bInter(nacional)?\b|\bINTER(NACIONAL)?\b|\b[Cc]olorad[oa]s?\b|\bCOLORAD[OA]S?\b|[Bb]eira-?[Rr]io/;
+// os dois como assunto ao mesmo tempo: "Grêmio x Inter", "Grêmio e Internacional"
+const BOTH = /gr[eê]mio\s*(?:x|e|ou|vs\.?|contra|-|,)\s*(?:o\s+)?inter/i;
+
+/** O Inter aparece antes do Grêmio (ou o Grêmio nem aparece)? Quem vem primeiro costuma ser o assunto. */
+function clubFirst(text: string, club: RegExp): boolean {
+  const rival = text.search(RIVAL);
+  if (rival < 0) return true;
+  const own = text.search(club);
+  return (own >= 0 && own < rival) || BOTH.test(text);
+}
+
+/**
+ * A notícia ou o vídeo é sobre o Inter?
+ * - o título cita o Inter: vale, desde que o Grêmio não venha antes (aí o assunto é o Grêmio),
+ *   a não ser que seja um jogo/assunto dos dois ("Grêmio x Inter");
+ * - o título não cita o Inter: só vale se o título não falar do Grêmio e o resumo citar o Inter pelo nome, antes do Grêmio.
+ */
+export function aboutClubText(title: string, summary: string | null | undefined): boolean {
+  if (mentionsClub(title)) return clubFirst(title, CLUB_TEXT);
+  const s = summary ?? "";
+  if (RIVAL.test(title) || !CLUB_NAME.test(s) || !mentionsClub(s)) return false;
+  return clubFirst(s, CLUB_NAME);
+}
 /** Mesmo formato de antes (CLUB_RE.test), agora com a regra acima. */
 export const CLUB_RE = { test: (t: string) => mentionsClub(t) };
 /** Nome do time como vem da ESPN e do football-data ("Internacional", "SC Internacional"). */
@@ -171,7 +198,7 @@ export function newsItemsFromFeed(src: Source, entries: FeedEntry[], mode: NewsM
   const searched = mode !== "direct";
   // "Internacional" também é palavra comum ("mercado internacional"): filtra até o resultado das buscas
   return entries
-    .filter((e) => CLUB_RE.test(e.title + " " + (e.summary ?? "")))
+    .filter((e) => aboutClubText(e.title, e.summary))
     .slice(0, max)
     .map((e) => {
       const title = mode === "google" ? cleanGoogleTitle(e.title, e.sourceName) : e.title;
@@ -189,7 +216,7 @@ export function newsItemsFromFeed(src: Source, entries: FeedEntry[], mode: NewsM
 }
 
 export function videoEntriesForChannel(src: Source, entries: FeedEntry[]): FeedEntry[] {
-  return entries.filter((e) => e.videoId && (src.club_only || CLUB_RE.test(e.title + " " + (e.summary ?? ""))));
+  return entries.filter((e) => e.videoId && (src.club_only || aboutClubText(e.title, e.summary)));
 }
 
 type YtVideo = {
