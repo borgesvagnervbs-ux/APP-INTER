@@ -52,14 +52,23 @@ export type FeedEntry = {
 export const TABLE_PREFIX = "inter_";
 const CLUB_TEXT = /\bInter(nacional)?\b|\bINTER(NACIONAL)?\b|\b[Cc]olorad[oa]s?\b|\bCOLORAD[OA]S?\b|[Bb]eira-?[Rr]io|\b[Gg]re-?[Nn]al\b|\bGRE-?NAL\b/; // maiúscula: "internacional" comum não conta
 // outros "Inter" que não são o nosso
-const OTHER_INTER = /inter de mil[aã]o|internazionale|\bmilan\b|nerazzurri|inter miami|inter de lim[ei]ira|inter de santa maria|inter-sm\b|\binter sm\b|inter santa maria|inter (?:e|x|ou) (?:napoli|juventus|roma|lazio|atalanta)/i;
+const OTHER_INTER = /inter de mil[aã]o|internazionale|\bmilan\b|nerazzurri|inter miami|inter de lim[ei]ira|inter de santa maria|inter-sm\b|\binter sm\b|inter santa maria|inter (?:e|x|ou) (?:napoli|juventus|roma|lazio|atalanta)|inter bogot[aá]|\bcalcio\b|san siro|scudetto|s[ée]rie a italiana|campeonato italiano|interista|lautaro|chivu|marotta|frosinone|stankovic/i;
 const SURE = /\bInternacional\b|\bINTERNACIONAL\b|\b[Cc]olorad[oa]s?\b|[Bb]eira-?[Rr]io|\b[Gg]re-?[Nn]al\b/;
+
 /** O texto fala do Inter? (e não da Inter de Milão, Inter Miami, Inter de Limeira...) */
-export function mentionsClub(text: string): boolean {
+// "Internacional" logo depois de outra palavra com maiúscula é nome de outra coisa:
+// "Organização Marítima Internacional", "Aeroporto Internacional", "Emmy Internacional" (mas "Sport Club Internacional" vale)
+const NOT_CLUB_NAME = /(?<![\p{L}])(?!(?:Sport|Club|SC|Do|Da|De|Dos|Das|E|O|A|X|Vs|Contra|No|Na|Pelo|Pela|Para|Com|Sobre|Ex|Novo|Nova|Diz|Vence|Perde|Empata)(?![\p{L}]))\p{Lu}\p{Ll}+\s+Internacional\b/gu;
+/** Tira do texto os "Internacional" que são nome de outra coisa. */
+const dropOtherNames = (text: string) => text.replace(NOT_CLUB_NAME, " ");
+
+export function mentionsClub(raw: string): boolean {
+  const text = dropOtherNames(raw);
   if (!CLUB_TEXT.test(text)) return false;
   if (OTHER_INTER.test(text) && !SURE.test(text.replace(OTHER_INTER, ""))) return false;
   return true;
 }
+
 // ----- o rival: notícias e vídeos que são sobre o Grêmio não entram, mesmo citando o Inter -----
 const RIVAL = /gr[eê]mio|\bimortal\b|tricolor ga[uú]cho/i;
 // o Inter pelo nome (sem contar "Gre-Nal", que aparece em "dupla Gre-Nal" de programas que só falam do Grêmio)
@@ -82,11 +91,33 @@ function clubFirst(text: string, club: RegExp): boolean {
  * - o título não cita o Inter: só vale se o título não falar do Grêmio e o resumo citar o Inter pelo nome, antes do Grêmio.
  */
 export function aboutClubText(title: string, summary: string | null | undefined): boolean {
-  if (mentionsClub(title)) return clubFirst(title, CLUB_TEXT);
-  const s = summary ?? "";
+  if (mentionsClub(title)) return clubFirst(dropOtherNames(title), CLUB_TEXT);
+  const s = dropOtherNames(summary ?? "");
   if (RIVAL.test(title) || !CLUB_NAME.test(s) || !mentionsClub(s)) return false;
+  // só o resumo cita o Inter: precisa ter cara de futebol (senão é "transporte internacional", "etanol"...)
+  if (!FOOTBALL.test(title + " " + s)) return false;
   return clubFirst(s, CLUB_NAME);
 }
+
+// palavras que mostram que o texto é de futebol
+const FOOTBALL = /futebol|\bjogo|partida|\bgols?\b|t[ée]cnico|treinador|elenco|jogador|atacante|zagueiro|goleiro|lateral|volante|\bmeia\b|torc(ida|edor)|campeonato|brasileir[ãa]o|s[ée]rie [ab]\b|\bcopa\b|gauch[ãa]o|libertadores|sul-americana|rodada|\bclube|colorad|beira-?rio|est[áa]dio|contrata|rebaixa|treino|escala[çc]|cl[áa]ssico|vit[óo]ria|derrota|empate/i;
+
+// partes de sites que não são de esporte (nesses endereços a notícia nunca é do Inter)
+const NOT_SPORT_HOST = /^(f5\.|noticiasdatv\.|bluestudio\.|vida-e-estilo\.|receitas\.|tab\.)/i;
+const NOT_SPORT_PATH = /^\/(?:not%C3%ADcias\/|noticias\/)?(?:economia|politica|pol%C3%ADtica|mundo|pop|splash|celebridades|agro|rural|arteagenda|cultura|entretenimento|ensino|educacao|saude|tecnologia|ciencia|money|business|turismo|viagem|moda|gastronomia|opiniao\/doleitor|geral|policia|seguranca|cidades|brasil|ambiente|clima)(?:\/|$)/i;
+/** O endereço da notícia é de uma parte do site que não é de esporte (economia, política, mundo, cultura...)? */
+export function notSportUrl(url: string | null | undefined): boolean {
+  try {
+    const u = new URL(url ?? "");
+    if (NOT_SPORT_HOST.test(u.hostname)) return true;
+    if (/(^|\.)cnnbrasil\.com\.br$/.test(u.hostname) && /^\/internacional\//.test(u.pathname)) return true; // na CNN "internacional" é a parte de notícias do mundo
+    return NOT_SPORT_PATH.test(u.pathname);
+  } catch { return false; }
+}
+
+/** Notícia ou vídeo é sobre o Inter: texto (regras acima) + endereço que não seja de outra parte do site. */
+export const aboutClubItem = (title: string, summary: string | null | undefined, url?: string | null) =>
+  !notSportUrl(url) && aboutClubText(title, summary);
 /** Mesmo formato de antes (CLUB_RE.test), agora com a regra acima. */
 export const CLUB_RE = { test: (t: string) => mentionsClub(t) };
 /** Nome do time como vem da ESPN e do football-data ("Internacional", "SC Internacional"). */
@@ -152,8 +183,35 @@ export function cleanGoogleTitle(title: string, sourceName: string | null): stri
   return title.replace(/\s+-\s+[^-]{2,60}$/, "").trim();
 }
 
-export function googleNewsUrl(domain: string): string {
-  const q = `Internacional site:${domain} when:7d`;
+// ----- buscar primeiro na parte de esportes de cada site -----
+/** Parte de esportes dos sites cadastrados (a busca fica só ali: some "Organização Internacional", "mercado internacional"...). */
+export const SPORT_SECTION: Record<string, string> = {
+  "gauchazh.clicrbs.com.br": "gauchazh.clicrbs.com.br/esportes",
+  "correiodopovo.com.br": "correiodopovo.com.br/esportes",
+  "band.com.br": "band.com.br/esportes",
+  "jornaldocomercio.com": "jornaldocomercio.com/esportes",
+  "uol.com.br": "uol.com.br/esporte",
+  "terra.com.br": "terra.com.br/esportes",
+  "cnnbrasil.com.br": "cnnbrasil.com.br/esportes",
+  "folha.uol.com.br": "folha.uol.com.br/esporte",
+  "estadao.com.br": "estadao.com.br/esportes",
+  "goal.com": "goal.com/br",
+};
+/** Sites que só falam de esporte: o site inteiro já é a parte de esportes. */
+const SPORT_ONLY = /(^|\.)(lance\.com\.br|espn\.com\.br|placar\.abril\.com\.br|gazetaesportiva\.com|trivela\.com\.br|torcedores\.com|ge\.globo\.com|internacional\.com\.br|goal\.com)$/i;
+/**
+ * O que procurar em cada site: "Internacional" na parte de esportes; nos sites sem parte de esportes
+ * no endereço (Rádio Guaíba, O Sul, sites extras), "Internacional" junto com palavras de futebol.
+ * wide = busca de reserva no site inteiro (se a parte de esportes não trouxer nada).
+ */
+export function newsQuery(domain: string, wide = false): string {
+  const section = SPORT_SECTION[domain];
+  if (section && !wide) return `Internacional site:${section}`;
+  if (SPORT_ONLY.test(domain)) return `Internacional site:${domain}`;
+  return `Internacional (futebol OR colorado OR "Beira-Rio" OR Brasileirão OR "Série B") site:${domain}`;
+}
+export function googleNewsUrl(domain: string, wide = false): string {
+  const q = `${newsQuery(domain, wide)} when:7d`;
   return `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=pt-BR&gl=BR&ceid=BR:pt-419`;
 }
 
@@ -180,8 +238,8 @@ export function isoDuration(s: string | null | undefined): number | null {
 
 export type NewsMode = "google" | "bing" | "direct";
 
-export function bingNewsUrl(domain: string): string {
-  return `https://www.bing.com/news/search?q=${encodeURIComponent(`Internacional site:${domain}`)}&format=rss&setlang=pt-BR&cc=BR`;
+export function bingNewsUrl(domain: string, wide = false): string {
+  return `https://www.bing.com/news/search?q=${encodeURIComponent(newsQuery(domain, wide))}&format=rss&setlang=pt-BR&cc=BR`;
 }
 
 /** O Bing manda um link de redirecionamento com o endereço real no parâmetro "url". */
@@ -198,7 +256,7 @@ export function newsItemsFromFeed(src: Source, entries: FeedEntry[], mode: NewsM
   const searched = mode !== "direct";
   // "Internacional" também é palavra comum ("mercado internacional"): filtra até o resultado das buscas
   return entries
-    .filter((e) => aboutClubText(e.title, e.summary))
+    .filter((e) => aboutClubItem(e.title, e.summary, unwrapLink(e.link)))
     .slice(0, max)
     .map((e) => {
       const title = mode === "google" ? cleanGoogleTitle(e.title, e.sourceName) : e.title;
@@ -321,10 +379,16 @@ type Report = { sites: Record<string, string>; canais: Record<string, string>; j
 // Se o Google falhar, tenta o Bing Notícias.
 export async function fetchNews(s: Source): Promise<{ items: Item[]; via: NewsMode }> {
   if (s.feed_url) return { items: newsItemsFromFeed(s, parseFeed(await getText(s.feed_url)), "direct"), via: "direct" };
+  // primeiro a parte de esportes do site; se não vier nada de lá, o site inteiro (com palavras de futebol)
+  const search = async (url: (d: string, wide: boolean) => string, mode: NewsMode) => {
+    const items = newsItemsFromFeed(s, parseFeed(await getText(url(s.domain!, false))), mode);
+    if (items.length || !SPORT_SECTION[s.domain!]) return items;
+    return newsItemsFromFeed(s, parseFeed(await getText(url(s.domain!, true))), mode);
+  };
   try {
-    return { items: newsItemsFromFeed(s, parseFeed(await getText(googleNewsUrl(s.domain!))), "google"), via: "google" };
+    return { items: await search(googleNewsUrl, "google"), via: "google" };
   } catch (e) {
-    try { return { items: newsItemsFromFeed(s, parseFeed(await getText(bingNewsUrl(s.domain!))), "bing"), via: "bing" }; }
+    try { return { items: await search(bingNewsUrl, "bing"), via: "bing" }; }
     catch (e2) { throw new Error(`${(e as Error).message}; Bing: ${(e2 as Error).message}`); }
   }
 }

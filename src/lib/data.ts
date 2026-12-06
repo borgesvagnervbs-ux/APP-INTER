@@ -1,4 +1,4 @@
-import { CLUB_SOURCES, aboutClubText, isClubTeam } from "./club";
+import { CLUB_SOURCES, aboutClubItem, isClubTeam } from "./club";
 import { supabase } from "./supabase";
 export { CLUB_SOURCES };
 
@@ -69,7 +69,7 @@ export async function getSources(): Promise<Source[]> {
 
 /** Só o que é sobre o Inter: fontes do Inter valem sempre; nas outras, precisa falar do Inter (e não ser sobre o Grêmio). */
 export { narratesMatch } from "./narration";
-export const aboutClub = (i: Item) => CLUB_SOURCES.has(i.source_id) || aboutClubText(i.title, i.summary);
+export const aboutClub = (i: Item) => CLUB_SOURCES.has(i.source_id) || aboutClubItem(i.title, i.summary, i.url);
 
 /** Notícias do Inter vindas só dos sites escolhidos (as mais recentes primeiro, mesmo que antigas). */
 export async function getNews(sites: string[], limit = 60): Promise<Item[]> {
