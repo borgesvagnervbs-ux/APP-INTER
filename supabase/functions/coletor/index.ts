@@ -1056,6 +1056,7 @@ export const UPCOMING_TABLES: { competition: string; season: number; teams: { na
 ];
 /** Nome sem acento, minúsculo, só letras e espaços ("Operário-PR" → "operario pr"). */
 export const plainName = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
+export const UPCOMING_LEAGUES = ["bra.1", "bra.2", "bra.3", "bra.copa_do_brazil", "bra.camp.paulista", "bra.camp.paranaense", "bra.camp.pernambucano"];
 type EspnTeamList = { sports?: { leagues?: { teams?: { team: { id?: string; displayName?: string; shortDisplayName?: string; logos?: { href: string }[] } }[] }[] }[] };
 /** Linhas da tabela zerada: participantes em ordem alfabética, cada um com o escudo da ESPN (quando achado). */
 export function upcomingRows(t: (typeof UPCOMING_TABLES)[number], espn: { id?: string; displayName?: string; shortDisplayName?: string; logos?: { href: string }[] }[], at: string) {
@@ -1072,8 +1073,9 @@ async function collectUpcomingTables(env: Env, rep: Report, now: Date) {
     try {
       const have = await db(env).select<{ played: number }>("standings_groups", `select=played&competition=eq.${encodeURIComponent(t.competition)}&season=eq.${t.season}`);
       if (have.some((r) => r.played > 0)) continue; // o campeonato já começou: vale a classificação de verdade
-      // times das Séries A, B e C (a ESPN lista os da temporada atual: quem caiu, quem ficou e quem subiu)
-      const espn = (await Promise.all(["bra.1", "bra.2", "bra.3"].map((lg) => getJson<EspnTeamList>(`${ESPN}/${lg}/teams`, espnH).catch(() => ({} as EspnTeamList)))))
+      // times das Séries A, B e C (a ESPN lista os da temporada atual: quem caiu, quem ficou e quem subiu); os que subiram
+      // da Série C nem sempre estão lá, então também procura na Copa do Brasil e nos estaduais (Paulista, Paranaense, Pernambucano)
+      const espn = (await Promise.all(UPCOMING_LEAGUES.map((lg) => getJson<EspnTeamList>(`${ESPN}/${lg}/teams`, espnH).catch(() => ({} as EspnTeamList)))))
         .flatMap((r) => r.sports?.[0]?.leagues?.[0]?.teams ?? []).map((x) => x.team);
       const rows: Record<string, unknown>[] = upcomingRows(t, espn, now.toISOString());
       applyMirror(rows, ["crest"], await mirrorCrests(env, rep, rows.map((r) => r.crest as string | null)));
