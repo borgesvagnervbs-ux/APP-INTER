@@ -337,8 +337,8 @@ export function StandingsTable({ rows, zones = true, total }: { rows: Standing[]
     <View style={[s.card, { backgroundColor: t.surface, borderColor: t.line, paddingVertical: 6 }]}>
       <View style={[s.row, s.trow, { borderLeftWidth: 4, borderLeftColor: "transparent" }]}>{head("#", 26)}<View style={{ flex: 1 }}>{head("Time", 100, true)}</View>{head("P", 34)}{head("J", 28)}{head("V", 28)}{head("SG", 34)}</View>
       {rows.map((r) => (
-        <View key={r.position} style={[s.row, s.trow, r.is_club && { backgroundColor: t.chip }, { borderTopColor: t.line, borderTopWidth: StyleSheet.hairlineWidth, borderLeftWidth: 4, borderLeftColor: zones && !r.placeholder ? zoneColor[(zones === "serieb" ? sbZone(r, total ?? rows.length) : brZone(r, total ?? rows.length)) ?? "none"] : "transparent" }]}>
-          {cell(r.placeholder ? "–" : r.position, 26, true, r.is_club ? t.accent : undefined)}
+        <View key={r.position} style={[s.row, s.trow, r.is_club && { backgroundColor: t.chip }, { borderTopColor: t.line, borderTopWidth: StyleSheet.hairlineWidth, borderLeftWidth: 4, borderLeftColor: zones ? zoneColor[(zones === "serieb" ? sbZone(r, total ?? rows.length) : brZone(r, total ?? rows.length)) ?? "none"] : "transparent" }]}>
+          {cell(r.position, 26, true, r.is_club ? t.accent : undefined)}
           <View style={[s.row, { flex: 1, gap: 8, minWidth: 0 }]}><TeamCrest uri={r.crest} team={r.team} />
             <View style={{ flexShrink: 1, minWidth: 0 }}>
               <View style={[s.row, { gap: 5 }]}>
@@ -362,7 +362,7 @@ export function StandingsTable({ rows, zones = true, total }: { rows: Standing[]
           {legend(t.fg, "Rebaixamento (4 últimos)")}
         </> : null}
         <Text style={{ color: t.muted, fontSize: 11 }}>P pontos · J jogos · V vitórias · SG saldo</Text>
-        {rows.some((r) => r.placeholder) ? <Text style={{ color: t.muted, fontSize: 11 }}>Campeonato ainda não começou: todos com 0 ponto, em ordem alfabética.</Text> : null}
+        {zones && rows.length > 0 && rows.every((r) => !r.played) ? <Text style={{ color: t.muted, fontSize: 11 }}>Campeonato ainda não começou: todos com 0 ponto, em ordem alfabética.</Text> : null}
         {isLive ? <Text style={{ color: t.accent, fontSize: 11, fontWeight: "700" }}>● Tabela ao vivo: já conta os placares dos jogos em andamento (▲▼ = posições em relação à tabela oficial)</Text> : null}
       </View>
     </View>

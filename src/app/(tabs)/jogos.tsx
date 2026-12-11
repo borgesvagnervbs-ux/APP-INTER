@@ -85,13 +85,14 @@ export default function Jogos() {
   const standings = () => {
     const rows = standingsFor(data.table, comp, year); // Série B 2027 antes da 1ª rodada: tabela zerada em ordem alfabética
     const league = comp === "Brasileirão" || comp === "Série B";
+    const notStarted = league && rows.length > 0 && rows.every((r) => !r.played); // tabela zerada (Série B 2027 antes da 1ª rodada)
     const label = league || comp === "Gauchão" ? "Tabela" : "Classificação";
     const groups = [...new Set(rows.map((r) => r.grp ?? ""))].sort((a, b) => Number(rows.some((r) => r.grp === b && r.is_club)) - Number(rows.some((r) => r.grp === a && r.is_club)) || a.localeCompare(b));
     const me = rows.find((r) => r.is_club);
     return <>
       <Section title={`${label} · ${comp}`} note={whereTxt ? `campanha do Inter${whereTxt}` : String(year)} />
-      {rows[0]?.placeholder && waiting ? <Empty>{waiting}</Empty> : null}
-      {me && !me.placeholder && where === "todos" ? <View style={[s.card, s.row, { backgroundColor: t.head, borderColor: t.head, padding: 14, gap: 12, marginBottom: 4 }]}>
+      {notStarted && waiting ? <Empty>{waiting}</Empty> : null}
+      {me && !notStarted && where === "todos" ? <View style={[s.card, s.row, { backgroundColor: t.head, borderColor: t.head, padding: 14, gap: 12, marginBottom: 4 }]}>
         <Text style={[s.score, { color: "#fff", minWidth: 0 }]}>{me.position}º</Text>
         <View style={{ flex: 1 }}>
           <Text style={[s.h3, { color: "#fff" }]}>Inter{me.grp ? ` · ${me.grp}` : ""}</Text>
