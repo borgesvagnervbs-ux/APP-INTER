@@ -392,6 +392,9 @@ export const SEASON_TEAMS: Record<number, Record<string, string[]>> = {
       "Goiás", "Inter de Limeira", "Internacional", "Maringá", "Náutico", "Operário-PR", "Remo", "Santa Cruz", "São Bernardo", "Sport"],
   },
 };
+/** Escudos já guardados no Storage (o coletor copia os outros da ESPN e grava a tabela zerada com eles). */
+const STORAGE_CREST = (k: string) => `https://wdvsktovaklouzsfrwno.supabase.co/storage/v1/object/public/escudos/${k}`;
+const KNOWN_CRESTS: Record<string, string> = { Athletic: "espn-20851.png", Botafogo: "fd-1770.png", Chapecoense: "fd-1772_large.png", Internacional: "fd-6684.png", Remo: "espn-4936.png" };
 /** Classificação de um campeonato numa temporada; sem nenhuma linha ainda, a tabela zerada com os participantes em ordem alfabética. */
 export function standingsFor(table: Standing[], comp: string, year: number): Standing[] {
   const rows = table.filter((r) => r.competition === comp && standingSeason(r) === year);
@@ -399,7 +402,7 @@ export function standingsFor(table: Standing[], comp: string, year: number): Sta
   const teams = SEASON_TEAMS[year]?.[comp];
   if (!teams) return [];
   return [...teams].sort((a, b) => a.localeCompare(b, "pt-BR")).map((team, i) => ({
-    position: i + 1, team, crest: null, played: 0, won: 0, draw: 0, lost: 0, points: 0, goal_diff: 0, goals_for: 0, goals_against: 0,
+    position: i + 1, team, crest: KNOWN_CRESTS[team] ? STORAGE_CREST(KNOWN_CRESTS[team]) : null, played: 0, won: 0, draw: 0, lost: 0, points: 0, goal_diff: 0, goals_for: 0, goals_against: 0,
     is_club: isClub(team), competition: comp, grp: "", season: year, placeholder: true,
   }));
 }

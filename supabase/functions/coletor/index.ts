@@ -1039,6 +1039,49 @@ async function collectOtherStandings(env: Env, rep: Report, now: Date) {
       } catch (e) { rep.avisos.push(`Classificação ${lg.name} ${y}: ${(e as Error).message}`); }
     }
   }
+  await collectUpcomingTables(env, rep, now);
+}
+
+// 3f. Campeonato de pontos corridos que ainda não começou (Série B 2027): tabela zerada com os participantes já
+// definidos, em ordem alfabética, com os escudos copiados da ESPN. Quando sair a classificação de verdade, ela substitui esta.
+export const UPCOMING_TABLES: { competition: string; season: number; teams: { name: string; re: RegExp }[] }[] = [
+  { competition: "Série B", season: 2027, teams: [
+    { name: "Athletic", re: /^athletic( club)?( mg)?$/ }, { name: "Atlético-GO", re: /goian/ }, { name: "Botafogo", re: /^botafogo( rj)?$/ },
+    { name: "Botafogo-SP", re: /^botafogo ?sp$|ribeirao/ }, { name: "Ceará", re: /^ceara/ }, { name: "Chapecoense", re: /chapecoense/ },
+    { name: "CRB", re: /^crb/ }, { name: "Criciúma", re: /^criciuma/ }, { name: "Cuiabá", re: /^cuiaba/ }, { name: "Ferroviária", re: /^ferroviaria/ },
+    { name: "Goiás", re: /^goias/ }, { name: "Inter de Limeira", re: /limeira/ }, { name: "Internacional", re: /^(sc )?internacional$/ },
+    { name: "Maringá", re: /^maringa/ }, { name: "Náutico", re: /^nautico/ }, { name: "Operário-PR", re: /^operario/ }, { name: "Remo", re: /remo$/ },
+    { name: "Santa Cruz", re: /^santa cruz/ }, { name: "São Bernardo", re: /^sao bernardo/ }, { name: "Sport", re: /^sport( recife| club do recife)?$/ },
+  ] },
+];
+/** Nome sem acento, minúsculo, só letras e espaços ("Operário-PR" → "operario pr"). */
+export const plainName = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
+type EspnTeamList = { sports?: { leagues?: { teams?: { team: { id?: string; displayName?: string; shortDisplayName?: string; logos?: { href: string }[] } }[] }[] }[] };
+/** Linhas da tabela zerada: participantes em ordem alfabética, cada um com o escudo da ESPN (quando achado). */
+export function upcomingRows(t: (typeof UPCOMING_TABLES)[number], espn: { id?: string; displayName?: string; shortDisplayName?: string; logos?: { href: string }[] }[], at: string) {
+  return [...t.teams].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")).map((x, i) => {
+    const e = espn.find((e) => [e.displayName, e.shortDisplayName].some((n) => n && x.re.test(plainName(n))));
+    return { competition: t.competition, season: t.season, grp: "", position: i + 1, team_id: Number(e?.id) || null, team: x.name,
+      crest: e?.logos?.[0]?.href ?? null, played: 0, won: 0, draw: 0, lost: 0, points: 0, goals_for: 0, goals_against: 0, goal_diff: 0,
+      form: null, is_club: isClub(x.name), updated_at: at };
+  });
+}
+async function collectUpcomingTables(env: Env, rep: Report, now: Date) {
+  const espnH = { "user-agent": UA, accept: "application/json" };
+  for (const t of UPCOMING_TABLES) {
+    try {
+      const have = await db(env).select<{ played: number }>("standings_groups", `select=played&competition=eq.${encodeURIComponent(t.competition)}&season=eq.${t.season}`);
+      if (have.some((r) => r.played > 0)) continue; // o campeonato já começou: vale a classificação de verdade
+      // times das Séries A, B e C (a ESPN lista os da temporada atual: quem caiu, quem ficou e quem subiu)
+      const espn = (await Promise.all(["bra.1", "bra.2", "bra.3"].map((lg) => getJson<EspnTeamList>(`${ESPN}/${lg}/teams`, espnH).catch(() => ({} as EspnTeamList)))))
+        .flatMap((r) => r.sports?.[0]?.leagues?.[0]?.teams ?? []).map((x) => x.team);
+      const rows: Record<string, unknown>[] = upcomingRows(t, espn, now.toISOString());
+      applyMirror(rows, ["crest"], await mirrorCrests(env, rep, rows.map((r) => r.crest as string | null)));
+      await db(env).del("standings_groups", `competition=eq.${encodeURIComponent(t.competition)}&season=eq.${t.season}`);
+      await db(env).upsert("standings_groups", rows, "competition,season,grp,position");
+      rep.jogos += `, ${t.competition} ${t.season} (zerada): ${rows.filter((r) => r.crest).length}/${rows.length} escudos`;
+    } catch (e) { rep.avisos.push(`Tabela zerada ${t.competition} ${t.season}: ${(e as Error).message}`); }
+  }
 }
 
 type FdRow = {
