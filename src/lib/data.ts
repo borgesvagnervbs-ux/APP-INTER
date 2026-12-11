@@ -37,6 +37,10 @@ export type Standing = {
   competition?: string; grp?: string; goals_for?: number; goals_against?: number;
   /** Tabela ao vivo do Brasileirão: posição na tabela oficial, se está jogando agora e o placar parcial. */
   prev_position?: number | null; live?: boolean; playing?: string | null;
+  /** Temporada da classificação (2026, 2027...). */
+  season?: number | null; updated_at?: string;
+  /** Linha montada pelo app (tabela zerada, em ordem alfabética, antes de o campeonato começar). */
+  placeholder?: boolean;
 };
 /**
  * Vagas do Brasileirão (temporada 2026 → Libertadores e Sul-Americana 2027). Mudam a cada ano conforme os campeões
@@ -44,6 +48,14 @@ export type Standing = {
  */
 export const BR_ZONES = { lib: 5, pre: 7, sula: 13, down: 4, libExtra: [] as RegExp[] };
 export type Zone = "lib" | "pre" | "sula" | "down" | null;
+/** Série B (regras de 2026; o regulamento de 2027 ainda não saiu): 1º e 2º sobem, 3º ao 6º playoffs, 4 últimos caem. */
+export const SB_ZONES = { up: 2, playoff: 6, down: 4 };
+export function sbZone(r: { position: number }, total = 20): Zone {
+  if (r.position <= SB_ZONES.up) return "lib";
+  if (r.position <= SB_ZONES.playoff) return "pre";
+  if (r.position > total - SB_ZONES.down) return "down";
+  return null;
+}
 export function brZone(r: { position: number; team: string }, total = 20): Zone {
   if (r.position <= BR_ZONES.lib || BR_ZONES.libExtra.some((re) => re.test(r.team))) return "lib";
   if (r.position <= BR_ZONES.pre) return "pre";
@@ -198,6 +210,7 @@ export function record(list: Match[]) {
 /** Logos oficiais, guardadas dentro do app (assets/ligas) para aparecerem sempre, mesmo sem acesso ao site de origem. */
 export const COMPETITIONS: { name: string; short: string; logo: number | null }[] = [
   { name: "Brasileirão", short: "Brasileirão", logo: require("../../assets/ligas/brasileirao.png") },
+  { name: "Série B", short: "Série B", logo: require("../../assets/ligas/brasileirao.png") },
   { name: "Copa do Brasil", short: "Copa do Brasil", logo: require("../../assets/ligas/copa-do-brasil.png") },
   { name: "Libertadores", short: "Libertadores", logo: null },
   { name: "Sul-Americana", short: "Sul-Americana", logo: require("../../assets/ligas/sul-americana.png") },
@@ -350,7 +363,7 @@ export function num(n: number | null, dec = 1): string {
 }
 
 export async function getStandings(): Promise<Standing[]> {
-  // Brasileirão vem de "standings"; Gauchão, Libertadores e Sul-Americana (com grupos) de "standings_groups"
+  // Brasileirão vem de "standings"; Série B, Gauchão, Libertadores e Sul-Americana (com grupos) de "standings_groups"
   // Brasileirão: primeiro a tabela AO VIVO (oficial + placares dos jogos em andamento); se faltar, a oficial
   const [live, groups] = await Promise.all([
     supabase.from("inter_standings_live").select("*").order("position"),
@@ -360,11 +373,60 @@ export async function getStandings(): Promise<Standing[]> {
   return [...rows.map((r) => ({ ...r, competition: "Brasileirão", grp: "" })), ...(groups.error ? [] : (groups.data as Standing[]))];
 }
 
+// ---------- temporadas ----------
+/** Temporada de um jogo: o ano no horário de Brasília. */
+export const seasonOf = (iso: string) => new Date(Date.parse(iso) - 3 * 3600_000).getUTCFullYear();
+/** Ano de uma linha de classificação (as antigas, sem o campo, contam pelo dia em que foram atualizadas). */
+export const standingSeason = (r: Standing) => r.season ?? (r.updated_at ? seasonOf(r.updated_at) : new Date().getFullYear());
+/** Campeonatos que o Inter já sabe que vai jogar em cada temporada, antes de a tabela sair (aparecem como "aguardando tabela"). */
+export const SEASON_PLAN: Record<number, Record<string, string>> = {
+  2027: {
+    "Série B": "A CBF ainda não divulgou a tabela de jogos da Série B 2027 (de 20/03 a 27/11). Assim que sair, os jogos aparecem aqui e você recebe uma notificação.",
+    "Copa do Brasil": "O Inter estreia na 2ª fase, prevista para 27/01/2027, em jogo único. O adversário sai no sorteio da CBF e aparece aqui assim que for definido.",
+  },
+};
+/** Participantes já definidos de campeonatos de pontos corridos: viram uma tabela zerada, em ordem alfabética, até a 1ª rodada. */
+export const SEASON_TEAMS: Record<number, Record<string, string[]>> = {
+  2027: {
+    "Série B": ["Athletic", "Atlético-GO", "Botafogo", "Botafogo-SP", "Ceará", "Chapecoense", "CRB", "Criciúma", "Cuiabá", "Ferroviária",
+      "Goiás", "Inter de Limeira", "Internacional", "Maringá", "Náutico", "Operário-PR", "Remo", "Santa Cruz", "São Bernardo", "Sport"],
+  },
+};
+/** Classificação de um campeonato numa temporada; sem nenhuma linha ainda, a tabela zerada com os participantes em ordem alfabética. */
+export function standingsFor(table: Standing[], comp: string, year: number): Standing[] {
+  const rows = table.filter((r) => r.competition === comp && standingSeason(r) === year);
+  if (rows.length) return rows;
+  const teams = SEASON_TEAMS[year]?.[comp];
+  if (!teams) return [];
+  return [...teams].sort((a, b) => a.localeCompare(b, "pt-BR")).map((team, i) => ({
+    position: i + 1, team, crest: null, played: 0, won: 0, draw: 0, lost: 0, points: 0, goal_diff: 0, goals_for: 0, goals_against: 0,
+    is_club: isClub(team), competition: comp, grp: "", season: year, placeholder: true,
+  }));
+}
+/** Como funciona a 1ª fase do campeonato (aparece embaixo da tabela de grupos). */
+export const FORMAT_NOTES: Record<number, Record<string, string>> = {
+  2027: {
+    "Gauchão": "1ª fase com cruzamento: cada time enfrenta os 6 do outro grupo (o Inter, do Grupo B, joga contra os do Grupo A). Os 4 melhores de cada grupo vão às quartas (1º x 4º e 2º x 3º do mesmo grupo).",
+  },
+};
+/** Temporadas com jogos (ou com campeonato já previsto), da mais nova para a mais antiga. */
+export function seasonsIn(matches: Match[]): number[] {
+  const set = new Set([...matches.map((m) => seasonOf(m.kickoff_at)), ...Object.keys(SEASON_PLAN).map(Number)]);
+  return [...set].sort((a, b) => b - a);
+}
+/** Temporada que abre na aba Jogos: a do próximo jogo; sem próximo jogo, a mais recente com jogos. */
+export function defaultSeason(matches: Match[], now = Date.now()): number {
+  const n = nextMatch(matches, now);
+  if (n) return seasonOf(n.kickoff_at);
+  const past = matches.filter((m) => Date.parse(m.kickoff_at) <= now);
+  return past.length ? seasonOf(past[past.length - 1].kickoff_at) : new Date(now).getFullYear();
+}
+
 /** Como o Inter aparece em cada campeonato: tabela (pontos corridos), classificação (grupos) ou mata-mata. */
 export type CompView = "tabela" | "fase" | "agenda" | "resultados";
 export function viewsFor(comp: string): { id: CompView; label: string }[] {
   const base: { id: CompView; label: string }[] = [{ id: "agenda", label: "Próximos jogos" }, { id: "resultados", label: "Resultados" }];
-  if (comp === "Brasileirão" || comp === "Gauchão") return [{ id: "tabela", label: "Tabela" }, ...base];
+  if (comp === "Brasileirão" || comp === "Série B" || comp === "Gauchão") return [{ id: "tabela", label: "Tabela" }, ...base];
   if (comp === "Libertadores" || comp === "Sul-Americana") return [{ id: "tabela", label: "Classificação" }, ...base];
   if (comp === "Copa do Brasil") return [{ id: "fase", label: "Fase e confronto" }, ...base];
   return base;

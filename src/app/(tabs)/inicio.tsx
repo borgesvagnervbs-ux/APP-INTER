@@ -3,7 +3,7 @@ import { Pressable, Text, View } from "react-native";
 import { HeaderActions, Scroll } from "../../components/screen";
 import { CompLogo, Empty, Header, ItemCard, LiveBanner, Loading, MatchCard, s, Section, StandingsTable, useLoad } from "../../components/ui";
 import { useState } from "react";
-import { getLives, getMatches, getNews, getStandings, getVideos, isLiveMatch, within24h, latestPerSource, nearKickoff, nextMatch, type Item, type Match, type Standing } from "../../lib/data";
+import { getLives, getMatches, getNews, getStandings, getVideos, isLiveMatch, within24h, latestPerSource, nearKickoff, nextMatch, seasonOf, standingsFor, type Item, type Match, type Standing } from "../../lib/data";
 import { useSession } from "../../lib/session";
 import { useSources } from "../../lib/sources";
 import { useTheme } from "../../lib/theme";
@@ -41,10 +41,10 @@ export default function Inicio() {
   /** Tabela do campeonato do próximo jogo: no Brasileirão, 2 times acima e 2 abaixo do Inter; nos outros, o grupo do Inter. */
   const table = () => {
     if (!next) return null;
-    const rows = data.table.filter((r) => r.competition === next.competition);
+    const rows = standingsFor(data.table, next.competition, seasonOf(next.kickoff_at));
     const me = rows.find((r) => r.is_club);
     if (!me) return null;
-    const br = next.competition === "Brasileirão";
+    const br = next.competition === "Brasileirão" || next.competition === "Série B";
     const list = br ? rows.filter((r) => Math.abs(r.position - me.position) <= 2) : rows.filter((r) => (r.grp ?? "") === (me.grp ?? ""));
     const label = br || next.competition === "Gauchão" ? "Tabela" : "Classificação";
     return <>
@@ -55,8 +55,8 @@ export default function Inicio() {
         </View>
         {!br && me.grp ? <Text style={{ color: t.muted, fontSize: 12 }}>{me.grp}</Text> : null}
       </View>
-      <StandingsTable rows={list} zones={br} total={br ? rows.length : undefined} />
-      <Pressable onPress={() => router.navigate("/jogos")} style={{ paddingVertical: 10, alignItems: "center" }}>
+      <StandingsTable rows={list} zones={next.competition === "Série B" ? "serieb" : br} total={br ? rows.length : undefined} />
+      <Pressable onPress={() => router.navigate({ pathname: "/jogos", params: { comp: next.competition, temporada: String(seasonOf(next.kickoff_at)) } })} style={{ paddingVertical: 10, alignItems: "center" }}>
         <Text style={{ color: t.accent, fontWeight: "600" }}>Ver tabela completa</Text>
       </Pressable>
     </>;

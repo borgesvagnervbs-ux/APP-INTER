@@ -1,11 +1,12 @@
 // Aba Jogos. Ordem dos filtros, todos ligados entre si:
 // 1) campeonato  2) tabela/classificação/fase, próximos jogos, resultados  3) casa e fora / em casa / fora
-import { router } from "expo-router";
-import { useState, type ReactNode } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { HeaderActions, Scroll } from "../../components/screen";
 import { Chips, CompChips, CompLogo, Empty, Header, Loading, MatchCard, s, Section, StandingsTable, useLoad, WhereButtons } from "../../components/ui";
-import { competitionsIn, filterMatches, FINISHED, getMatches, getStandings, isClub, record, ties, viewsFor, type CompView, type Match, type Standing, type Tie, type Where } from "../../lib/data";
+import { competitionsIn, defaultSeason, FORMAT_NOTES, filterMatches, FINISHED, getMatches, getStandings, isClub, record, SEASON_PLAN, seasonOf, seasonsIn, standingsFor, ties, viewsFor,
+  type CompView, type Match, type Standing, type Tie, type Where } from "../../lib/data";
 import { useTheme } from "../../lib/theme";
 
 const GROUP_STAGE = /grupos|1ª fase|classificação|^$/i;
@@ -13,31 +14,52 @@ const RESULT_TXT: Record<Tie["result"], string> = { classificado: "Classificado"
 
 export default function Jogos() {
   const t = useTheme();
-  const [comp, setCompState] = useState("Brasileirão");
+  // a notificação "Saiu a tabela..." abre direto no campeonato e na temporada certos (?comp=Gauchão&temporada=2027)
+  const p = useLocalSearchParams<{ comp?: string; temporada?: string }>();
+  const [compSel, setCompState] = useState(p.comp || "Brasileirão");
   const [view, setView] = useState<CompView>("tabela");
   const [where, setWhere] = useState<Where>("todos");
+  const [season, setSeason] = useState<number | null>(Number(p.temporada) || null);
+  useEffect(() => { if (p.comp) setCompState(p.comp); if (Number(p.temporada)) setSeason(Number(p.temporada)); }, [p.comp, p.temporada]);
+  const [touched, setTouched] = useState(false); // a pessoa já escolheu um campeonato
+  const [viewTouched, setViewTouched] = useState(false);
   const { data, loading, refreshing, error, reload } = useLoad<{ matches: Match[]; table: Standing[] }>(async () => {
     const [matches, table] = await Promise.all([getMatches(), getStandings()]);
     return { matches, table };
   }, [], { matches: [], table: [] });
 
-  const comps = competitionsIn(data.matches);
+  // temporada: a do próximo jogo (em dezembro já abre 2027); dá para voltar para a anterior
+  const seasons = seasonsIn(data.matches);
+  const year = season ?? defaultSeason(data.matches);
+  const yearMatches = data.matches.filter((m) => seasonOf(m.kickoff_at) === year);
+  const planned = Object.keys(SEASON_PLAN[year] ?? {});
+  const comps = competitionsIn([...yearMatches, ...planned
+    .map((c) => ({ competition: c } as Match))]);
+  // campeonato escolhido que não existe na temporada (ex.: Brasileirão 2027 sem tabela): abre o primeiro da lista
+  // sem escolha na tela: abre o campeonato do próximo jogo (em dezembro, o Gauchão do ano novo)
+  const nextComp = yearMatches.find((m) => !FINISHED.includes(m.status) && Date.parse(m.kickoff_at) > Date.now())?.competition;
+  const pick = !p.comp && !touched && nextComp ? nextComp : compSel;
+  const comp = pick === "todos" || comps.includes(pick) ? pick : comps[0] ?? "todos";
+  const waiting = comp !== "todos" && !yearMatches.some((m) => m.competition === comp) ? SEASON_PLAN[year]?.[comp] ?? null : null;
   const views = viewsFor(comp);
-  const cur: CompView = views.some((v) => v.id === view) ? view : views[0].id;
+  // campeonato que ainda não começou (sem classificação nem sorteio): abre direto nos próximos jogos
+  const noTable = !standingsFor(data.table, comp, year).length && yearMatches.some((m) => m.competition === comp);
+  const cur: CompView = !viewTouched && noTable && view === "tabela" ? "agenda" : views.some((v) => v.id === view) ? view : views[0].id;
   const setComp = (c: string) => {
+    setTouched(true);
     setCompState(c);
     const vs = viewsFor(c);
     // ao trocar de campeonato, mantém "próximos"/"resultados"; senão abre a tabela/fase do novo campeonato
     if (!vs.some((v) => v.id === view) || view === "tabela" || view === "fase") setView(vs[0].id);
   };
 
-  const filtered = filterMatches(data.matches, comp, where);
+  const filtered = filterMatches(yearMatches, comp, where);
   const upcoming = filtered.filter((m) => !FINISHED.includes(m.status));
   const results = filtered.filter((m) => FINISHED.includes(m.status)).reverse();
   const rec = record(results);
   const empty = !data.matches.length && !data.table.length;
   const whereTxt = where === "casa" ? " · em casa" : where === "fora" ? " · fora" : "";
-  const scope = `2026 · ${comp === "todos" ? "todos os campeonatos" : comp}${whereTxt}`;
+  const scope = `${year} · ${comp === "todos" ? "todos os campeonatos" : comp}${whereTxt}`;
 
   const summary = (extra?: ReactNode) => (
     <View style={[s.card, { backgroundColor: "#000", borderColor: "#000", padding: 12, marginBottom: 4 }]}>
@@ -53,7 +75,7 @@ export default function Jogos() {
         {rec.gp} gols marcados · {rec.gc} sofridos{rec.j ? ` · ${Math.round((rec.pts / (rec.j * 3)) * 100)}% de aproveitamento` : ""}
       </Text>
       {extra}
-      <Pressable onPress={() => router.push({ pathname: "/estatisticas", params: { comp, where } })} accessibilityRole="button"
+      <Pressable onPress={() => router.push({ pathname: "/estatisticas", params: { comp, where, temporada: String(year) } })} accessibilityRole="button"
         style={({ pressed }) => [s.btn, { marginTop: 12, paddingVertical: 11, backgroundColor: t.accent, borderColor: t.accent, opacity: pressed ? 0.85 : 1 }]}>
         <Text style={{ color: "#fff", fontWeight: "800", fontSize: 15 }}>📊  Estatísticas</Text>
       </Pressable>
@@ -61,13 +83,15 @@ export default function Jogos() {
   );
 
   const standings = () => {
-    const rows = data.table.filter((r) => r.competition === comp);
-    const label = comp === "Brasileirão" || comp === "Gauchão" ? "Tabela" : "Classificação";
+    const rows = standingsFor(data.table, comp, year); // Série B 2027 antes da 1ª rodada: tabela zerada em ordem alfabética
+    const league = comp === "Brasileirão" || comp === "Série B";
+    const label = league || comp === "Gauchão" ? "Tabela" : "Classificação";
     const groups = [...new Set(rows.map((r) => r.grp ?? ""))].sort((a, b) => Number(rows.some((r) => r.grp === b && r.is_club)) - Number(rows.some((r) => r.grp === a && r.is_club)) || a.localeCompare(b));
     const me = rows.find((r) => r.is_club);
     return <>
-      <Section title={`${label} · ${comp}`} note={whereTxt ? `campanha do Inter${whereTxt}` : "2026"} />
-      {me && where === "todos" ? <View style={[s.card, s.row, { backgroundColor: t.head, borderColor: t.head, padding: 14, gap: 12, marginBottom: 4 }]}>
+      <Section title={`${label} · ${comp}`} note={whereTxt ? `campanha do Inter${whereTxt}` : String(year)} />
+      {rows[0]?.placeholder && waiting ? <Empty>{waiting}</Empty> : null}
+      {me && !me.placeholder && where === "todos" ? <View style={[s.card, s.row, { backgroundColor: t.head, borderColor: t.head, padding: 14, gap: 12, marginBottom: 4 }]}>
         <Text style={[s.score, { color: "#fff", minWidth: 0 }]}>{me.position}º</Text>
         <View style={{ flex: 1 }}>
           <Text style={[s.h3, { color: "#fff" }]}>Inter{me.grp ? ` · ${me.grp}` : ""}</Text>
@@ -77,12 +101,15 @@ export default function Jogos() {
       </View> : null}
       {where !== "todos" ? summary() : null}
       {/* primeiro a fase mais longe que o Inter chegou (final, semi, quartas...), depois os grupos, com o do Inter primeiro */}
-      {comp !== "Brasileirão" ? playoffs() : null}
-      {comp !== "Brasileirão" && rows.length ? <Section title={comp === "Gauchão" ? "Fase de classificação" : "Fase de grupos"} note={me?.grp ? `grupo do Inter primeiro` : undefined} /> : null}
+      {!league ? playoffs() : null}
+      {!league && rows.length ? <Section title={comp === "Gauchão" ? "Fase de classificação" : "Fase de grupos"} note={me?.grp ? `grupo do Inter primeiro` : undefined} /> : null}
+      {rows.length && FORMAT_NOTES[year]?.[comp] ? <Text style={{ color: t.muted, fontSize: 12, marginBottom: 4 }}>{FORMAT_NOTES[year][comp]}</Text> : null}
       {rows.length ? groups.map((g) => <View key={g} style={{ gap: 6 }}>
         {g ? <Text style={[s.h3, { color: t.fg, marginTop: 6 }]}>{g}</Text> : null}
-        <StandingsTable rows={rows.filter((r) => (r.grp ?? "") === g)} zones={comp === "Brasileirão"} />
-      </View>) : <Empty>{label} do {comp} indisponível no momento.</Empty>}
+        <StandingsTable rows={rows.filter((r) => (r.grp ?? "") === g)} zones={comp === "Brasileirão" ? true : comp === "Série B" ? "serieb" : false} />
+      </View>) : <Empty>{waiting ?? (yearMatches.some((m) => m.competition === comp && FINISHED.includes(m.status))
+        ? `${label} do ${comp} indisponível no momento.`
+        : `A ${label.toLowerCase()} do ${comp} ${year} aparece aqui quando o campeonato começar. Os jogos já marcados estão em "Próximos jogos".`)}</Empty>}
     </>;
   };
 
@@ -109,16 +136,16 @@ export default function Jogos() {
   };
 
   const knockout = () => {
-    const list = ties(data.matches.filter((m) => m.competition === comp));
+    const list = ties(yearMatches.filter((m) => m.competition === comp));
     return <>
-      <Section title="Fase e confronto" note={comp} />
-      {list.length ? list.map(tieCard) : <Empty>Nenhum confronto encontrado.</Empty>}
+      <Section title="Fase e confronto" note={`${comp} ${year}`} />
+      {list.length ? list.map(tieCard) : <Empty>{waiting ?? "Nenhum confronto encontrado."}</Empty>}
     </>;
   };
 
   /** Mata-matas depois da fase de grupos/classificação (Gauchão, Sul-Americana, Libertadores). */
   const playoffs = () => {
-    const list = ties(data.matches.filter((m) => m.competition === comp && !GROUP_STAGE.test(m.round ?? "")));
+    const list = ties(yearMatches.filter((m) => m.competition === comp && !GROUP_STAGE.test(m.round ?? "")));
     return list.length ? <>
       <Section title="Mata-mata" note="da fase mais recente para a primeira" />
       {list.map(tieCard)}
@@ -130,25 +157,18 @@ export default function Jogos() {
       <Header title="Jogos" subtitle="Tabelas, jogos, resultados e estatísticas" right={<HeaderActions />} />
       {loading && empty ? <Loading /> : error && empty ? <Loading error={error} onRetry={reload} /> :
         <Scroll refreshing={refreshing} onRefresh={reload}>
-          <Pressable onPress={() => router.push("/temporada-2027")} accessibilityRole="button" accessibilityLabel="Temporada 2027: tabelas e grupos já definidos"
-            style={({ pressed }) => [s.card, s.row, { marginTop: 14, padding: 12, gap: 10, backgroundColor: "#000", borderColor: "#000", opacity: pressed ? 0.85 : 1 }]}>
-            <Text style={{ fontSize: 22 }}>📅</Text>
-            <View style={{ flex: 1 }}>
-              <Text style={[s.h3, { color: "#fff" }]}>Temporada 2027</Text>
-              <Text style={{ color: "#cfd8e3", fontSize: 12 }}>Grupos do Gauchão, Copa do Brasil e Série B: o que já está definido</Text>
-            </View>
-            <Text style={{ color: "#fff", fontSize: 20, fontWeight: "800" }}>›</Text>
-          </Pressable>
           <View style={{ gap: 10, marginTop: 14 }}>
+            {seasons.length > 1 ? <Chips<string> padded={false} value={String(year)} onChange={(y) => setSeason(Number(y))}
+              options={seasons.map((y) => ({ id: String(y), label: `Temporada ${y}` }))} /> : null}
             <CompChips comps={comps} comp={comp} onComp={setComp} />
-            <Chips<CompView> padded={false} value={cur} onChange={setView} options={views} />
+            <Chips<CompView> padded={false} value={cur} onChange={(v) => { setViewTouched(true); setView(v); }} options={views} />
             <WhereButtons where={where} onWhere={setWhere} />
           </View>
           {comp !== "todos" ? <View style={[s.row, { gap: 8, marginTop: 4 }]}><CompLogo name={comp} size={22} /><Text style={{ color: t.muted, fontSize: 12 }}>{scope}</Text></View> : null}
 
           {cur === "tabela" ? standings() : cur === "fase" ? knockout() : cur === "agenda" ? <>
             <Section title="Próximos jogos" note={scope} />
-            {upcoming.length ? upcoming.map((m, i) => <MatchCard key={m.id} m={m} highlight={i === 0} onPress={() => router.push(`/jogo/${m.id}`)} />) : <Empty>Nenhum jogo marcado com esses filtros.</Empty>}
+            {upcoming.length ? upcoming.map((m, i) => <MatchCard key={m.id} m={m} highlight={i === 0} onPress={() => router.push(`/jogo/${m.id}`)} />) : <Empty>{waiting ?? "Nenhum jogo marcado com esses filtros."}</Empty>}
           </> : <>
             <Section title="Resultados" note={scope} />
             {summary()}
