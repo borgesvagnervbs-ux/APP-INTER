@@ -5,7 +5,7 @@ import * as WebBrowser from "expo-web-browser";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Image as RNImage, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ago, brZone, cityPt, dateTime, notePt, duration, compLogo, localCrest, sourceIcon, ytId, FINISHED, isLiveMatch, until, views, type Item, type Match, type Source, type Standing, type Where } from "../lib/data";
+import { ago, brZone, sbZone, cityPt, dateTime, notePt, duration, compLogo, localCrest, sourceIcon, ytId, FINISHED, isLiveMatch, until, views, type Item, type Match, type Source, type Standing, type Where } from "../lib/data";
 import { BRAND, CREST_URL, SHADES, useTheme, type Theme } from "../lib/theme";
 
 export const DISPLAY = Platform.select({ web: "'Barlow Condensed','Arial Narrow',system-ui,sans-serif", default: undefined });
@@ -322,7 +322,8 @@ export function MatchCard({ m, highlight, onPress }: { m: Match; highlight?: boo
     : <View style={style}>{body}</View>;
 }
 
-export function StandingsTable({ rows, zones = true, total }: { rows: Standing[]; zones?: boolean; total?: number }) {
+/** zones: true = vagas do Brasileirão (Série A); "serieb" = acesso, playoffs e rebaixamento da Série B. */
+export function StandingsTable({ rows, zones = true, total }: { rows: Standing[]; zones?: boolean | "serieb"; total?: number }) {
   const t = useTheme();
   const head = (txt: string, w: number, left?: boolean) => <Text style={{ width: w, color: t.muted, fontSize: 11, fontWeight: "600", textAlign: left ? "left" : "center" }}>{txt}</Text>;
   // tabela ao vivo: quantas posições subiu (+) ou caiu (−) em relação à tabela oficial
@@ -336,8 +337,8 @@ export function StandingsTable({ rows, zones = true, total }: { rows: Standing[]
     <View style={[s.card, { backgroundColor: t.surface, borderColor: t.line, paddingVertical: 6 }]}>
       <View style={[s.row, s.trow, { borderLeftWidth: 4, borderLeftColor: "transparent" }]}>{head("#", 26)}<View style={{ flex: 1 }}>{head("Time", 100, true)}</View>{head("P", 34)}{head("J", 28)}{head("V", 28)}{head("SG", 34)}</View>
       {rows.map((r) => (
-        <View key={r.position} style={[s.row, s.trow, r.is_club && { backgroundColor: t.chip }, { borderTopColor: t.line, borderTopWidth: StyleSheet.hairlineWidth, borderLeftWidth: 4, borderLeftColor: zones ? zoneColor[brZone(r, total ?? rows.length) ?? "none"] : "transparent" }]}>
-          {cell(r.position, 26, true, r.is_club ? t.accent : undefined)}
+        <View key={r.position} style={[s.row, s.trow, r.is_club && { backgroundColor: t.chip }, { borderTopColor: t.line, borderTopWidth: StyleSheet.hairlineWidth, borderLeftWidth: 4, borderLeftColor: zones && !r.placeholder ? zoneColor[(zones === "serieb" ? sbZone(r, total ?? rows.length) : brZone(r, total ?? rows.length)) ?? "none"] : "transparent" }]}>
+          {cell(r.placeholder ? "–" : r.position, 26, true, r.is_club ? t.accent : undefined)}
           <View style={[s.row, { flex: 1, gap: 8, minWidth: 0 }]}><TeamCrest uri={r.crest} team={r.team} />
             <View style={{ flexShrink: 1, minWidth: 0 }}>
               <View style={[s.row, { gap: 5 }]}>
@@ -350,13 +351,18 @@ export function StandingsTable({ rows, zones = true, total }: { rows: Standing[]
         </View>
       ))}
       <View style={[s.row, { gap: 14, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 4, flexWrap: "wrap" }]}>
-        {zones ? <>
+        {zones === "serieb" ? <>
+          {legend(t.accent, "Acesso direto (1º e 2º)")}
+          {legend(zoneColor.pre, "Playoffs de acesso (3º ao 6º)")}
+          {legend(t.fg, "Rebaixamento (4 últimos)")}
+        </> : zones ? <>
           {legend(t.accent, "Libertadores (1º ao 5º)")}
           {legend(zoneColor.pre, "Pré-Libertadores (6º e 7º)")}
           {legend(zoneColor.sula, "Sul-Americana (8º ao 13º)")}
           {legend(t.fg, "Rebaixamento (4 últimos)")}
         </> : null}
         <Text style={{ color: t.muted, fontSize: 11 }}>P pontos · J jogos · V vitórias · SG saldo</Text>
+        {rows.some((r) => r.placeholder) ? <Text style={{ color: t.muted, fontSize: 11 }}>Campeonato ainda não começou: todos com 0 ponto, em ordem alfabética.</Text> : null}
         {isLive ? <Text style={{ color: t.accent, fontSize: 11, fontWeight: "700" }}>● Tabela ao vivo: já conta os placares dos jogos em andamento (▲▼ = posições em relação à tabela oficial)</Text> : null}
       </View>
     </View>

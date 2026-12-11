@@ -524,6 +524,7 @@ async function collectChannels(env: Env, sources: Source[], rep: Report, daily: 
 export const ESPN_TEAM_ID = "1936"; // Internacional na ESPN
 export const ESPN_LEAGUES: { slug: string; name: string }[] = [
   { slug: "bra.1", name: "Brasileirão" },
+  { slug: "bra.2", name: "Série B" }, // 2027: Inter na Série B
   { slug: "bra.copa_do_brazil", name: "Copa do Brasil" },
   { slug: "conmebol.libertadores", name: "Libertadores" },
   { slug: "conmebol.sudamericana", name: "Sul-Americana" },
@@ -848,20 +849,69 @@ function applyMirror<T extends Record<string, unknown>>(rows: T[], fields: strin
   for (const r of rows) for (const f of fields) { const u = r[f] as string | null; if (u && m.has(u)) (r as Record<string, unknown>)[f] = m.get(u); }
 }
 
+// ----- temporadas -----
+/** Temporada de um jogo: o ano no horário de Brasília. */
+export const seasonOf = (iso: string) => new Date(Date.parse(iso) - 3 * 3600_000).getUTCFullYear();
+/** Temporadas procuradas na fonte: a do ano e, de outubro em diante, também a seguinte (tabelas novas saem no fim do ano). */
+export function seasonsToFetch(now: Date): number[] {
+  const y = now.getUTCFullYear();
+  return now.getUTCMonth() >= 9 ? [y, y + 1] : [y];
+}
+/** Jogos futuros que estavam no banco e sumiram da fonte (remarcados com outro código, ou cancelados). */
+export function staleMatchIds(before: { id: number; kickoff_at: string }[], now: { id: number }[], at: Date): number[] {
+  const have = new Set(now.map((r) => r.id));
+  const from = at.getTime() - 2 * 86400_000;
+  return before.filter((b) => !have.has(b.id) && Date.parse(b.kickoff_at) > from).map((b) => b.id);
+}
+const fmtBr = (iso: string, o: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", ...o });
+/** Aviso quando sai a tabela de um campeonato do ano (ou chega um lote de jogos novos, ex.: Série B 2027). */
+export function newTableAlerts(before: { id: number; competition: string; kickoff_at: string }[],
+  rows: { id: number; competition: string; kickoff_at: string; home_team: string; away_team: string }[], now: Date): Alert[] {
+  if (!before.length) return []; // banco vazio (primeira coleta): nada é "novidade"
+  const old = new Set(before.map((b) => b.id));
+  const had = new Set(before.map((b) => `${b.competition}|${seasonOf(b.kickoff_at)}`));
+  const fresh = new Map<string, typeof rows>();
+  for (const r of rows) {
+    if (old.has(r.id) || Date.parse(r.kickoff_at) < now.getTime()) continue;
+    const k = `${r.competition}|${seasonOf(r.kickoff_at)}`;
+    fresh.set(k, [...(fresh.get(k) ?? []), r]);
+  }
+  const out: Alert[] = [];
+  for (const [k, list] of fresh) {
+    const first = !had.has(k);
+    if (!first && list.length < 3) continue; // 1 ou 2 jogos novos = rodada marcada, sem aviso
+    const [comp, season] = k.split("|");
+    const fem = /^(série|copa|libertadores|sul-americana)/i.test(comp); // "da Série B", "do Gauchão"
+    list.sort((a, b) => a.kickoff_at.localeCompare(b.kickoff_at));
+    const m = list[0];
+    const when = `${fmtBr(m.kickoff_at, { weekday: "short" }).replace(".", "")} ${fmtBr(m.kickoff_at, { day: "2-digit", month: "2-digit" })} às ${fmtBr(m.kickoff_at, { hour: "2-digit", minute: "2-digit" })}`;
+    out.push({ key: `tabela:${comp}:${season}:${m.kickoff_at.slice(0, 10)}`, kind: "jogo",
+      title: first ? `Saiu a tabela ${fem ? "da" : "do"} ${comp} ${season}` : `Novos jogos do Inter ${fem ? "na" : "no"} ${comp} ${season}`,
+      body: `${list.length} jogo${list.length > 1 ? "s" : ""} do Inter marcado${list.length > 1 ? "s" : ""}. ${first ? "Estreia" : "Primeiro"}: ${m.home_team} x ${m.away_team}, ${when}.`,
+      url: `${APP_URL}/jogos?comp=${encodeURIComponent(comp)}&temporada=${season}` });
+  }
+  return out;
+}
+
 async function collectMatches(env: Env, rep: Report, now: Date) {
   const espnH = { "user-agent": UA, accept: "application/json" };
   // 3a. calendário e resultados da temporada, por campeonato
   const rows: ReturnType<typeof espnMatchRow>[] = [];
   const season = now.getUTCFullYear();
+  // a partir de outubro também procura a temporada seguinte: as tabelas do ano novo (Gauchão, Série B,
+  // Copa do Brasil...) entram no app assim que a fonte publica, sem precisar mexer em nada
   for (const lg of ESPN_LEAGUES) {
-    for (const extra of ["", "&fixture=true"]) {
-      try {
-        const r = await getJson<{ events?: EspnEvent[] }>(`${ESPN}/${lg.slug}/teams/${ESPN_TEAM_ID}/schedule?season=${season}${extra}`, espnH);
-        for (const ev of r.events ?? []) if (ev.competitions?.[0]?.competitors?.length === 2) rows.push(espnMatchRow(ev, lg.name));
-      } catch (e) { rep.avisos.push(`Jogos ${lg.name}: ${(e as Error).message}`); }
+    for (const y of seasonsToFetch(now)) {
+      for (const extra of ["", "&fixture=true"]) {
+        try {
+          const r = await getJson<{ events?: EspnEvent[] }>(`${ESPN}/${lg.slug}/teams/${ESPN_TEAM_ID}/schedule?season=${y}${extra}`, espnH);
+          for (const ev of r.events ?? []) if (ev.competitions?.[0]?.competitors?.length === 2) rows.push(espnMatchRow(ev, lg.name));
+        } catch (e) { rep.avisos.push(`Jogos ${lg.name} ${y}: ${(e as Error).message}`); }
+      }
     }
   }
   const unique = [...new Map(rows.map((r) => [r.id, r])).values()];
+  const before = await db(env).select<{ id: number; competition: string; kickoff_at: string }>("matches", "select=id,competition,kickoff_at");
 
   // 3b. rodada e árbitro (football-data), quando disponível
   if (env.FOOTBALL_DATA_KEY) {
@@ -879,8 +929,14 @@ async function collectMatches(env: Env, rep: Report, now: Date) {
   if (!unique.length) { rep.jogos = "nenhum jogo encontrado"; return; }
   applyMirror(unique, ["home_logo", "away_logo"], await mirrorCrests(env, rep, unique.flatMap((r) => [r.home_logo, r.away_logo])));
   await db(env).upsert("matches", unique);
-  await db(env).del("matches", `id=not.in.(${unique.map((r) => r.id).join(",")})`); // tira jogos que não existem mais na fonte
+  // tira jogos futuros que sumiram da fonte (remarcados com outro código); os já jogados ficam guardados para sempre
+  // (na virada do ano a fonte deixa de mandar a temporada anterior, e os resultados não podem sumir do app)
+  const gone = staleMatchIds(before, unique, now);
+  if (gone.length) await db(env).del("matches", `id=in.(${gone.join(",")})&status=not.in.(FINISHED,AWARDED)`);
   rep.jogos = `${unique.length} jogos`;
+  // tabela nova (ex.: saiu a tabela da Série B 2027): avisa quem quer notificações de jogos
+  const novas = newTableAlerts(before, unique, now);
+  if (novas.length) { await db(env).insertIgnore("alerts", novas); rep.jogos += `, ${novas.length} tabela(s) nova(s)`; }
 
   // 3c. resumo dos jogos encerrados (até 20 por vez, para não abusar do site)
   const leagueOf = Object.fromEntries(ESPN_LEAGUES.map((l) => [l.name, l.slug]));
@@ -906,9 +962,12 @@ async function collectMatches(env: Env, rep: Report, now: Date) {
 async function collectStandings(env: Env, rep: Report, now: Date) {
   if (env.FOOTBALL_DATA_KEY) {
     try {
-      const st = await getJson<{ standings: { type: string; table: FdRow[] }[] }>("https://api.football-data.org/v4/competitions/BSA/standings", { "X-Auth-Token": env.FOOTBALL_DATA_KEY });
+      const st = await getJson<{ season?: { startDate?: string }; standings: { type: string; table: FdRow[] }[] }>("https://api.football-data.org/v4/competitions/BSA/standings", { "X-Auth-Token": env.FOOTBALL_DATA_KEY });
       const total = st.standings.find((s) => s.type === "TOTAL")?.table ?? [];
-      const srows = total.map(standingRow);
+      const year = Number(st.season?.startDate?.slice(0, 4)) || now.getUTCFullYear();
+      const srows = total.map((r) => ({ ...standingRow(r), season: year }));
+      // Série A sem o Inter (2027, Inter na Série B): mantém guardada a última tabela em que o Inter jogou (2026)
+      if (srows.length && !srows.some((r) => r.is_club)) throw new Error(`Série A ${year} sem o Inter: mantida a tabela anterior`);
       applyMirror(srows, ["crest"], await mirrorCrests(env, rep, srows.map((r) => r.crest)));
       await db(env).upsert("standings", srows, "position");
       rep.avisos.push(`Tabela oficial: ${total.length} times`);
@@ -921,7 +980,14 @@ async function collectStandings(env: Env, rep: Report, now: Date) {
 // 3e. classificação dos outros campeonatos com grupos/tabela (ESPN): Gauchão, Libertadores, Sul-Americana
 const ESPN_STANDINGS = "https://site.api.espn.com/apis/v2/sports/soccer";
 type EspnStandEntry = { team: { id?: string; displayName?: string; logos?: { href: string }[] }; stats: { name: string; value?: number }[] };
-type EspnStandings = { children?: { name?: string; standings?: { entries?: EspnStandEntry[] } }[] };
+type EspnStandings = { children?: { name?: string; standings?: { entries?: EspnStandEntry[] } }[]; seasons?: { year?: number }[] };
+/** Ano da classificação: o que aparece no nome dos grupos (ex.: "2027 Campeonato Gaucho"), senão o ano pedido. */
+export function standingsSeason(st: EspnStandings, asked: number): number {
+  for (const c of st.children ?? []) { const m = (c.name ?? "").match(/\b(20\d\d)\b/); if (m) return Number(m[1]); }
+  return asked;
+}
+/** Mesma classificação devolvida para dois anos (a ESPN repete a temporada atual): guarda só uma vez. */
+export const standingsSig = (rows: { grp?: unknown; team?: unknown }[]) => rows.map((r) => `${r.grp}:${r.team}`).sort().join("|");
 export function groupPt(name: string): string {
   const g = name.match(/group\s+([A-Z0-9]+)/i);
   return g ? `Grupo ${g[1].toUpperCase()}` : "";
@@ -947,23 +1013,31 @@ export function espnStandingRows(competition: string, st: EspnStandings) {
   return rows;
 }
 async function collectOtherStandings(env: Env, rep: Report, now: Date) {
-  const y = now.getUTCFullYear();
   const espnH = { "user-agent": UA, accept: "application/json" };
-  for (const lg of ESPN_LEAGUES.filter((l) => ["Gauchão", "Libertadores", "Sul-Americana"].includes(l.name))) {
-    try {
-      // a ESPN às vezes guarda o campeonato do ano Y como "temporada Y-1" (caso do Gauchão)
-      let st = await getJson<EspnStandings>(`${ESPN_STANDINGS}/${lg.slug}/standings?season=${y}`, espnH);
-      if (!st.children?.length) {
-        const prev = await getJson<EspnStandings>(`${ESPN_STANDINGS}/${lg.slug}/standings?season=${y - 1}`, espnH);
-        if (prev.children?.some((c) => (c.name ?? "").includes(String(y)))) st = prev;
-      }
-      const rows = espnStandingRows(lg.name, st);
-      if (!rows.some((r) => r.is_club)) continue; // o Inter não jogou esse campeonato neste ano
-      applyMirror(rows, ["crest"], await mirrorCrests(env, rep, rows.map((r) => r.crest as string | null)));
-      await db(env).del("standings_groups", `competition=eq.${encodeURIComponent(lg.name)}`);
-      await db(env).upsert("standings_groups", rows, "competition,grp,position");
-      rep.jogos += `, ${lg.name}: ${rows.length} times`;
-    } catch (e) { rep.avisos.push(`Classificação ${lg.name}: ${(e as Error).message}`); }
+  // Série B (2027) também vem daqui: tabela única, sem grupos (grp = "")
+  for (const lg of ESPN_LEAGUES.filter((l) => ["Série B", "Gauchão", "Libertadores", "Sul-Americana"].includes(l.name))) {
+    // do ano mais novo para o mais antigo: em dezembro já entram os grupos do ano seguinte (ex.: Gauchão 2027)
+    const seen = new Set<string>();
+    for (const y of [...seasonsToFetch(now)].reverse()) {
+      try {
+        // a ESPN às vezes guarda o campeonato do ano Y como "temporada Y-1" (caso do Gauchão)
+        let st = await getJson<EspnStandings>(`${ESPN_STANDINGS}/${lg.slug}/standings?season=${y}`, espnH);
+        if (!st.children?.length) {
+          const prev = await getJson<EspnStandings>(`${ESPN_STANDINGS}/${lg.slug}/standings?season=${y - 1}`, espnH);
+          if (prev.children?.some((c) => (c.name ?? "").includes(String(y)))) st = prev;
+        }
+        const season = standingsSeason(st, y);
+        const rows: Record<string, unknown>[] = espnStandingRows(lg.name, st).map((r) => ({ ...r, season }));
+        if (!rows.some((r) => r.is_club)) continue; // o Inter não joga esse campeonato nesse ano
+        const sig = standingsSig(rows);
+        if (seen.has(sig)) continue;
+        seen.add(sig);
+        applyMirror(rows, ["crest"], await mirrorCrests(env, rep, rows.map((r) => r.crest as string | null)));
+        await db(env).del("standings_groups", `competition=eq.${encodeURIComponent(lg.name)}&season=eq.${season}`);
+        await db(env).upsert("standings_groups", rows, "competition,season,grp,position");
+        rep.jogos += `, ${lg.name} ${season}: ${rows.length} times`;
+      } catch (e) { rep.avisos.push(`Classificação ${lg.name} ${y}: ${(e as Error).message}`); }
+    }
   }
 }
 
@@ -1171,6 +1245,9 @@ export async function updateLiveTable(env: Env, now = new Date(), fetchRound = t
   const D = db(env);
   const base = await D.select<StandRow>("standings", "select=*&order=position");
   if (!base.length) return { table: [], games: [], base, info: "sem tabela oficial" };
+  // tabela guardada de outra temporada (2026, Inter fora da Série A 2027): não mistura com os jogos de agora
+  const baseSeason = (base[0] as { season?: number | null }).season;
+  if (baseSeason && baseSeason !== seasonOf(now.toISOString())) return { table: [], games: [], base, info: `tabela de ${baseSeason} guardada (Inter fora da Série A)` };
   let info = "";
   if (fetchRound) {
     try {
