@@ -206,6 +206,7 @@ export const COMPETITIONS: { name: string; short: string; logo: number | null }[
 /** Escudos dos clubes gaúchos guardados no app (os da ESPN vinham errados ou faltando). */
 const CRESTS: Record<string, number> = {
   "avenida": require("../../assets/times/avenida.png"),
+  "brasil-pel": require("../../assets/times/brasil-de-pelotas.png"),
   "brasil de pelotas": require("../../assets/times/brasil-de-pelotas.png"),
   "caxias": require("../../assets/times/caxias.png"),
   "caxias do sul": require("../../assets/times/caxias.png"),
@@ -217,6 +218,7 @@ const CRESTS: Record<string, number> = {
   "monsoon": require("../../assets/times/monsoon.png"),
   "novo hamburgo": require("../../assets/times/novo-hamburgo.png"),
   "são josé-rs": require("../../assets/times/sao-jose.png"),
+  "são josé": require("../../assets/times/sao-jose.png"),
   "são luiz-rs": require("../../assets/times/sao-luiz.png"),
   "são luiz": require("../../assets/times/sao-luiz.png"),
   "ypiranga": require("../../assets/times/ypiranga.png"),
