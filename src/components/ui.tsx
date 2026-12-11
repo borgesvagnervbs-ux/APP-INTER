@@ -267,7 +267,7 @@ export function LiveBanner({ item, src, onPress }: { item: Item; src?: Source; o
 }
 
 /** Escudo do time: primeiro o guardado no app, depois o da internet; se não abrir, mostra as iniciais. */
-function TeamCrest({ uri, team }: { uri: string | null; team?: string }) {
+export function TeamCrest({ uri, team }: { uri: string | null; team?: string }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [uri]);
   const local = team ? localCrest(team) : null;

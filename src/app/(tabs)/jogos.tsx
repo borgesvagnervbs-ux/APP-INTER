@@ -130,6 +130,15 @@ export default function Jogos() {
       <Header title="Jogos" subtitle="Tabelas, jogos, resultados e estatísticas" right={<HeaderActions />} />
       {loading && empty ? <Loading /> : error && empty ? <Loading error={error} onRetry={reload} /> :
         <Scroll refreshing={refreshing} onRefresh={reload}>
+          <Pressable onPress={() => router.push("/temporada-2027")} accessibilityRole="button" accessibilityLabel="Temporada 2027: tabelas e grupos já definidos"
+            style={({ pressed }) => [s.card, s.row, { marginTop: 14, padding: 12, gap: 10, backgroundColor: "#000", borderColor: "#000", opacity: pressed ? 0.85 : 1 }]}>
+            <Text style={{ fontSize: 22 }}>📅</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={[s.h3, { color: "#fff" }]}>Temporada 2027</Text>
+              <Text style={{ color: "#cfd8e3", fontSize: 12 }}>Grupos do Gauchão, Copa do Brasil e Série B: o que já está definido</Text>
+            </View>
+            <Text style={{ color: "#fff", fontSize: 20, fontWeight: "800" }}>›</Text>
+          </Pressable>
           <View style={{ gap: 10, marginTop: 14 }}>
             <CompChips comps={comps} comp={comp} onComp={setComp} />
             <Chips<CompView> padded={false} value={cur} onChange={setView} options={views} />
