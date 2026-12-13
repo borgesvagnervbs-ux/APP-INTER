@@ -1044,13 +1044,13 @@ async function collectOtherStandings(env: Env, rep: Report, now: Date) {
 
 // 3f. Campeonato de pontos corridos que ainda não começou (Série B 2027): tabela zerada com os participantes já
 // definidos, em ordem alfabética, com os escudos copiados da ESPN. Quando sair a classificação de verdade, ela substitui esta.
-export const UPCOMING_TABLES: { competition: string; season: number; teams: { name: string; re: RegExp }[] }[] = [
+export const UPCOMING_TABLES: { competition: string; season: number; teams: { name: string; re: RegExp; espnId?: number }[] }[] = [
   { competition: "Série B", season: 2027, teams: [
     { name: "Athletic", re: /^athletic( club)?( mg)?$/ }, { name: "Atlético-GO", re: /goian/ }, { name: "Botafogo", re: /^botafogo( rj)?$/ },
     { name: "Botafogo-SP", re: /^botafogo ?sp$|ribeirao/ }, { name: "Ceará", re: /^ceara/ }, { name: "Chapecoense", re: /chapecoense/ },
-    { name: "CRB", re: /^crb/ }, { name: "Criciúma", re: /^criciuma/ }, { name: "Cuiabá", re: /^cuiaba/ }, { name: "Ferroviária", re: /^ferroviaria/ },
-    { name: "Goiás", re: /^goias/ }, { name: "Inter de Limeira", re: /limeira/ }, { name: "Internacional", re: /^(sc )?internacional$/ },
-    { name: "Maringá", re: /^maringa/ }, { name: "Náutico", re: /^nautico/ }, { name: "Operário-PR", re: /^operario/ }, { name: "Remo", re: /remo$/ },
+    { name: "CRB", re: /^crb/ }, { name: "Criciúma", re: /^criciuma/ }, { name: "Cuiabá", re: /^cuiaba/ }, { name: "Ferroviária", re: /^ferroviaria/, espnId: 18126 },
+    { name: "Goiás", re: /^goias/ }, { name: "Inter de Limeira", re: /limeira/, espnId: 18963 }, { name: "Internacional", re: /^(sc )?internacional$/ },
+    { name: "Maringá", re: /^maringa/, espnId: 17715 }, { name: "Náutico", re: /^nautico/ }, { name: "Operário-PR", re: /^operario/ }, { name: "Remo", re: /remo$/ },
     { name: "Santa Cruz", re: /^santa cruz/ }, { name: "São Bernardo", re: /^sao bernardo/ }, { name: "Sport", re: /^sport( recife| club do recife)?$/ },
   ] },
 ];
@@ -1062,8 +1062,10 @@ type EspnTeamList = { sports?: { leagues?: { teams?: { team: { id?: string; disp
 export function upcomingRows(t: (typeof UPCOMING_TABLES)[number], espn: { id?: string; displayName?: string; shortDisplayName?: string; logos?: { href: string }[] }[], at: string) {
   return [...t.teams].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")).map((x, i) => {
     const e = espn.find((e) => [e.displayName, e.shortDisplayName].some((n) => n && x.re.test(plainName(n))));
-    return { competition: t.competition, season: t.season, grp: "", position: i + 1, team_id: Number(e?.id) || null, team: x.name,
-      crest: e?.logos?.[0]?.href ?? null, played: 0, won: 0, draw: 0, lost: 0, points: 0, goals_for: 0, goals_against: 0, goal_diff: 0,
+    // sem o time nas listas da ESPN: escudo pelo código do time na ESPN (clubes que vieram da Série C)
+    const id = Number(e?.id) || x.espnId || null;
+    return { competition: t.competition, season: t.season, grp: "", position: i + 1, team_id: id, team: x.name,
+      crest: e?.logos?.[0]?.href ?? (x.espnId ? `https://a.espncdn.com/i/teamlogos/soccer/500/${x.espnId}.png` : null), played: 0, won: 0, draw: 0, lost: 0, points: 0, goals_for: 0, goals_against: 0, goal_diff: 0,
       form: null, is_club: isClub(x.name), updated_at: at };
   });
 }
